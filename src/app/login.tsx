@@ -1,5 +1,10 @@
-import React, { useState } from "react";
+import { MaterialIcons } from "@expo/vector-icons";
+import { Link, router } from "expo-router";
+import { FirebaseError } from "firebase/app";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { useEffect, useState } from "react";
 import {
+  Animated,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -12,9 +17,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { Link, router } from "expo-router";
-import { MaterialIcons } from "@expo/vector-icons";
 import { AuthHeader } from "../components/auth/AuthHeader";
+import { auth } from "../data/firebaseconfig";
 
 const googleIcon = require("../../assets/google_icon.png");
 
@@ -23,32 +27,96 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [errors, setErrors] = useState<{ emailOrName?: string; password?: string }>({});
+  const [errors, setErrors] = useState<{
+    emailOrName?: string;
+    password?: string;
+  }>({});
+  const [emailErrorAnimationKey, setEmailErrorAnimationKey] = useState(0);
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [emailShake] = useState(() => new Animated.Value(0));
+  const [emailErrorOpacity] = useState(() => new Animated.Value(0));
+  const [emailErrorTranslateY] = useState(() => new Animated.Value(-6));
+
+  useEffect(() => {
+    if (!errors.emailOrName) {
+      emailErrorOpacity.setValue(0);
+      emailErrorTranslateY.setValue(-6);
+      return;
+    }
+
+    emailShake.setValue(0);
+    emailErrorOpacity.setValue(0);
+    emailErrorTranslateY.setValue(-6);
+
+    const animation = Animated.parallel([
+      Animated.sequence([
+        Animated.timing(emailShake, {
+          toValue: -8,
+          duration: 45,
+          useNativeDriver: true,
+        }),
+        Animated.timing(emailShake, {
+          toValue: 8,
+          duration: 45,
+          useNativeDriver: true,
+        }),
+        Animated.timing(emailShake, {
+          toValue: -6,
+          duration: 45,
+          useNativeDriver: true,
+        }),
+        Animated.timing(emailShake, {
+          toValue: 6,
+          duration: 45,
+          useNativeDriver: true,
+        }),
+        Animated.timing(emailShake, {
+          toValue: 0,
+          duration: 45,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(emailErrorOpacity, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(emailErrorTranslateY, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]);
+
+    animation.start();
+    return () => animation.stop();
+  }, [
+    emailErrorOpacity,
+    emailErrorTranslateY,
+    emailShake,
+    emailErrorAnimationKey,
+    errors.emailOrName,
+  ]);
 
   const validate = () => {
     const newErrors: { emailOrName?: string; password?: string } = {};
     const trimmed = emailOrName.trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!trimmed) {
-      newErrors.emailOrName = "Name or email is required";
-    } else if (trimmed.includes("@")) {
-      const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
-      if (!gmailRegex.test(trimmed)) {
-        newErrors.emailOrName = "Email must end with @gmail.com";
-      }
-    } else if (trimmed.length < 3) {
-      newErrors.emailOrName = "Name must be at least 3 characters";
+      newErrors.emailOrName = "Email is required";
+    } else if (!emailRegex.test(trimmed)) {
+      newErrors.emailOrName = "Enter a valid email address";
     }
 
     if (!password) {
       newErrors.password = "Password is required";
-    } else if (password.length < 8) {
-      newErrors.password = "Password must be at least 8 characters";
-    } else if (!/\d/.test(password)) {
-      newErrors.password = "Password must contain at least 1 number";
-    } else if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`]/.test(password)) {
-      newErrors.password = "Password must contain at least 1 special character";
+    }
+
+    if (newErrors.emailOrName) {
+      setEmailErrorAnimationKey((key) => key + 1);
     }
 
     setErrors(newErrors);
@@ -85,13 +153,41 @@ export default function LoginScreen() {
     setShowForgotModal(true);
   };
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!validate()) return;
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+
+    try {
+      await signInWithEmailAndPassword(auth, emailOrName.trim(), password);
       router.replace("/home");
-    }, 600);
+    } catch (error) {
+      setEmailErrorAnimationKey((key) => key + 1);
+      if (error instanceof FirebaseError) {
+        switch (error.code) {
+          case "auth/invalid-credential":
+          case "auth/user-not-found":
+          case "auth/wrong-password":
+            setErrors({ emailOrName: "Email or password is incorrect" });
+            break;
+          case "auth/network-request-failed":
+            setErrors({
+              emailOrName: "Check your internet connection and try again",
+            });
+            break;
+          case "auth/too-many-requests":
+            setErrors({
+              emailOrName: "Too many attempts. Please try again later",
+            });
+            break;
+          default:
+            setErrors({ emailOrName: error.message });
+        }
+      } else {
+        setErrors({ emailOrName: "Unable to log in. Please try again" });
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleGoogleLogin = () => {
@@ -119,23 +215,40 @@ export default function LoginScreen() {
 
           <View style={styles.formContainer}>
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Name / Email</Text>
-              <TextInput
-                style={[styles.input, errors.emailOrName ? styles.inputError : null]}
-                placeholder="John Doe or john@gmail.com"
-                placeholderTextColor="#C7C7CC"
-                value={emailOrName}
-                onChangeText={(text) => {
-                  setEmailOrName(text);
-                  if (errors.emailOrName) {
-                    setErrors((prev) => ({ ...prev, emailOrName: undefined }));
-                  }
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
+              <Text style={styles.label}>Email</Text>
+              <Animated.View
+                style={{ transform: [{ translateX: emailShake }] }}
+              >
+                <TextInput
+                  style={[
+                    styles.input,
+                    errors.emailOrName ? styles.inputError : null,
+                  ]}
+                  placeholder="you@example.com"
+                  placeholderTextColor="#C7C7CC"
+                  value={emailOrName}
+                  onChangeText={(text) => {
+                    setEmailOrName(text);
+                    if (errors.emailOrName) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        emailOrName: undefined,
+                      }));
+                    }
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </Animated.View>
               {errors.emailOrName && (
-                <Text style={styles.errorText}>{errors.emailOrName}</Text>
+                <Animated.View
+                  style={{
+                    opacity: emailErrorOpacity,
+                    transform: [{ translateY: emailErrorTranslateY }],
+                  }}
+                >
+                  <Text style={styles.errorText}>{errors.emailOrName}</Text>
+                </Animated.View>
               )}
             </View>
 
@@ -150,7 +263,12 @@ export default function LoginScreen() {
                   <Text style={styles.forgotText}>Forgot?</Text>
                 </TouchableOpacity>
               </View>
-              <View style={[styles.passwordInputContainer, errors.password ? styles.inputError : null]}>
+              <View
+                style={[
+                  styles.passwordInputContainer,
+                  errors.password ? styles.inputError : null,
+                ]}
+              >
                 <TextInput
                   style={styles.passwordInput}
                   placeholder="••••••••••••••••"
@@ -185,6 +303,7 @@ export default function LoginScreen() {
             <TouchableOpacity
               style={styles.submitButton}
               activeOpacity={0.85}
+              disabled={isLoading}
               onPress={handleLogin}
             >
               <Text style={styles.submitButtonText}>
@@ -210,7 +329,9 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>Don&apos;t have an account? </Text>
+              <Text style={styles.footerText}>
+                Don&apos;t have an account?{" "}
+              </Text>
               <Link href="/register" asChild>
                 <TouchableOpacity activeOpacity={0.7}>
                   <Text style={styles.footerLink}>Sign up</Text>
