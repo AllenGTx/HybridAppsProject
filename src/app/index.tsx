@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { auth } from "../data/firebaseconfig";
 
 const logo = require("../../assets/Logo.png");
 
@@ -42,8 +43,47 @@ export default function Index() {
       ])
     ).start();
 
-    const timer = setTimeout(() => router.replace("/welcome"), 2200);
-    return () => clearTimeout(timer);
+    let isMounted = true;
+    let authReady = false;
+    let splashFinished = false;
+
+    const redirectWhenReady = () => {
+      if (!isMounted || !authReady || !splashFinished) return;
+
+      const user = auth.currentUser;
+      if (!user) {
+        router.replace("/welcome");
+      } else if (user.emailVerified) {
+        router.replace("/home");
+      } else {
+        router.replace({
+          pathname: "/verify-email",
+          params: { email: user.email ?? "" },
+        });
+      }
+    };
+
+    const timer = setTimeout(() => {
+      splashFinished = true;
+      redirectWhenReady();
+    }, 2200);
+
+    void auth.authStateReady().then(
+      () => {
+        authReady = true;
+        redirectWhenReady();
+      },
+      (error: unknown) => {
+        console.error("Unable to restore Firebase authentication session", error);
+        authReady = true;
+        redirectWhenReady();
+      },
+    );
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
   }, [opacity, scale, pulseRing]);
 
   return (

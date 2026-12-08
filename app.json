@@ -12,7 +12,11 @@
       "expo-font"
     ],
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.revitalize",
+      "supportsTablet": true,
+      "associatedDomains": [
+        "applinks:revitalize-6f295.firebaseapp.com"
+      ]
     },
     "android": {
       "adaptiveIcon": {
@@ -22,7 +26,24 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.Project"
+      "package": "com.anonymous.Project",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "revitalize-6f295.firebaseapp.com",
+              "pathPrefix": "/__/auth/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",

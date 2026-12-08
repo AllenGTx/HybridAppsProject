@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StatusBar,
@@ -14,7 +14,13 @@ import {
 } from "react-native";
 import { Link, router } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
+import { FirebaseError } from "firebase/app";
+import {
+  createUserWithEmailAndPassword,
+  updateProfile,
+} from "firebase/auth";
 import { AuthHeader } from "../components/auth/AuthHeader";
+import { auth } from "../data/firebaseconfig";
 
 const googleIcon = require("../../assets/google_icon.png");
 
@@ -31,11 +37,7 @@ export default function RegisterScreen() {
     password?: string;
     repeatPassword?: string;
   }>({});
-
-  const [showOtpModal, setShowOtpModal] = useState(false);
-  const [otp, setOtp] = useState("");
-  const [otpError, setOtpError] = useState("");
-  const [isVerifying, setIsVerifying] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
 
   const validate = () => {
     const newErrors: {
@@ -82,29 +84,49 @@ export default function RegisterScreen() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     if (!validate()) return;
-    setOtp("");
-    setOtpError("");
-    setShowOtpModal(true);
-  };
+    setIsRegistering(true);
 
-  const handleVerifyOtp = () => {
-    if (otp.trim().length !== 6) {
-      setOtpError("Please enter the 6-character code");
-      return;
+    try {
+      const credential = await createUserWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password,
+      );
+      await updateProfile(credential.user, { displayName: name.trim() });
+      router.replace({
+        pathname: "/verify-email",
+        params: { email: credential.user.email ?? email.trim(), send: "1" },
+      });
+    } catch (error) {
+      if (error instanceof FirebaseError) {
+        switch (error.code) {
+          case "auth/email-already-in-use":
+            setErrors({ email: "This email is already registered. Please log in." });
+            break;
+          case "auth/invalid-email":
+            setErrors({ email: "Enter a valid email address" });
+            break;
+          case "auth/weak-password":
+            setErrors({ password: "Choose a stronger password" });
+            break;
+          case "auth/network-request-failed":
+            setErrors({ email: "Check your internet connection and try again" });
+            break;
+          default:
+            setErrors({ email: error.message });
+        }
+      } else {
+        setErrors({ email: "Unable to create your account. Please try again." });
+      }
+    } finally {
+      setIsRegistering(false);
     }
-
-    setIsVerifying(true);
-    setTimeout(() => {
-      setIsVerifying(false);
-      setShowOtpModal(false);
-      router.replace("/home");
-    }, 600);
   };
 
   const handleGoogleRegister = () => {
-    router.replace("/home");
+    Alert.alert("Not available", "Google sign-up is not configured yet.");
   };
 
   return (
@@ -247,9 +269,12 @@ export default function RegisterScreen() {
             <TouchableOpacity
               style={styles.submitButton}
               activeOpacity={0.85}
-              onPress={handleRegister}
+              disabled={isRegistering}
+              onPress={() => void handleRegister()}
             >
-              <Text style={styles.submitButtonText}>Sign up</Text>
+              <Text style={styles.submitButtonText}>
+                {isRegistering ? "Creating account..." : "Sign up"}
+              </Text>
             </TouchableOpacity>
 
             <Text style={styles.orText}>Or use</Text>
@@ -281,59 +306,6 @@ export default function RegisterScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Modal
-        visible={showOtpModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowOtpModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalIconBox}>
-              <MaterialIcons name="mark-email-read" size={32} color="#006A43" />
-            </View>
-            <Text style={styles.modalTitle}>Enter OTP Code</Text>
-            <Text style={styles.modalDesc}>
-              An OTP code has been sent to your email. Please enter the 6-character code below to continue.
-            </Text>
-
-            <View style={styles.otpInputWrapper}>
-              <TextInput
-                style={[styles.otpInput, otpError ? styles.inputError : null]}
-                placeholder="123456"
-                placeholderTextColor="#C7C7CC"
-                value={otp}
-                onChangeText={(text) => {
-                  setOtp(text);
-                  if (otpError) setOtpError("");
-                }}
-                maxLength={6}
-                autoCapitalize="characters"
-                autoCorrect={false}
-              />
-              {otpError ? <Text style={styles.errorTextCenter}>{otpError}</Text> : null}
-            </View>
-
-            <TouchableOpacity
-              style={styles.modalButton}
-              activeOpacity={0.85}
-              onPress={handleVerifyOtp}
-            >
-              <Text style={styles.modalButtonText}>
-                {isVerifying ? "Verifying..." : "Verify & Continue"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setShowOtpModal(false)}
-              style={styles.cancelModalBtn}
-            >
-              <Text style={styles.cancelModalText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -400,13 +372,6 @@ const styles = StyleSheet.create({
     color: "#EF4444",
     marginTop: 4,
     fontWeight: "500",
-  },
-  errorTextCenter: {
-    fontSize: 11,
-    color: "#EF4444",
-    marginTop: 6,
-    fontWeight: "500",
-    textAlign: "center",
   },
   submitButton: {
     height: 52,
@@ -475,85 +440,5 @@ const styles = StyleSheet.create({
     color: "#8D949E",
     fontWeight: "600",
     textDecorationLine: "underline",
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(19, 30, 26, 0.55)",
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 24,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 340,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    paddingVertical: 26,
-    paddingHorizontal: 24,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.2,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  modalIconBox: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: "#E4F7ED",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#131E1A",
-    marginBottom: 8,
-  },
-  modalDesc: {
-    fontSize: 13,
-    color: "#5B636E",
-    textAlign: "center",
-    lineHeight: 19,
-    marginBottom: 16,
-  },
-  otpInputWrapper: {
-    width: "100%",
-    marginBottom: 20,
-  },
-  otpInput: {
-    height: 48,
-    borderBottomWidth: 2,
-    borderBottomColor: "#006A43",
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#131E1A",
-    letterSpacing: 6,
-    textAlign: "center",
-  },
-  modalButton: {
-    width: "100%",
-    height: 46,
-    backgroundColor: "#006A43",
-    borderRadius: 23,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  modalButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  cancelModalBtn: {
-    marginTop: 14,
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-  },
-  cancelModalText: {
-    fontSize: 13,
-    color: "#8D949E",
-    fontWeight: "600",
   },
 });

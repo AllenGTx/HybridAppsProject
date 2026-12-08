@@ -1,9 +1,10 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { Link, router } from "expo-router";
 import { FirebaseError } from "firebase/app";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { reload, signInWithEmailAndPassword } from "firebase/auth";
 import { useEffect, useState } from "react";
 import {
+  Alert,
   Animated,
   Image,
   KeyboardAvoidingView,
@@ -158,7 +159,19 @@ export default function LoginScreen() {
     setIsLoading(true);
 
     try {
-      await signInWithEmailAndPassword(auth, emailOrName.trim(), password);
+      const credential = await signInWithEmailAndPassword(
+        auth,
+        emailOrName.trim(),
+        password,
+      );
+      await reload(credential.user);
+      if (!credential.user.emailVerified) {
+        router.replace({
+          pathname: "/verify-email",
+          params: { email: credential.user.email ?? emailOrName.trim() },
+        });
+        return;
+      }
       router.replace("/home");
     } catch (error) {
       setEmailErrorAnimationKey((key) => key + 1);
@@ -191,7 +204,7 @@ export default function LoginScreen() {
   };
 
   const handleGoogleLogin = () => {
-    router.replace("/home");
+    Alert.alert("Not available", "Google sign-in is not configured yet.");
   };
 
   return (
